@@ -1,67 +1,49 @@
-const express=require ("express");
-const cors=require("cors");
-const http=require("http");
-const {Server}=require("socket.io");
+const express = require("express");
+const cors = require("cors");
+const http = require("http");
+const { Server } = require("socket.io");
 
-// creating an express application 
-const app=express();
+const app = express();
+const server = http.createServer(app);
 
+// Temporary in-memory storage. Messages are cleared when the server restarts.
 const messages = [];
 
-// creating HTTP server
-const server=http.createServer(app);
+const allowedOrigin = "http://localhost:5173";
 
-// creating the socket.io server
-const io=new Server(server,{
-    cors:{
-        origin:"http://localhost:5173",
-        methods: ["GET","POST"]
-    }
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigin,
+    methods: ["GET", "POST"]
+  }
 });
 
-// middleware
-app.use(cors({
-    origin:"http://localhost:5173"
-}));
-
+// Middleware
+app.use(cors({ origin: allowedOrigin }));
 app.use(express.json());
 
-app.get("/",(req,res)=>{
-    res.send("chst application backend is running ");
-});
-// Socket.IO connection
-io.on("connection", (socket) => {
-
-    console.log("A user connected:", socket.id);
-
-    socket.on("send_message", (data) => {
-
-    console.log("Message received:", data);
-
-    io.emit("receive_message", data);
-
-});
-    socket.on("disconnect", () => {
-        console.log("A user disconnected:", socket.id);
-    });
-
+// Health check
+app.get("/", (req, res) => {
+  res.send("Chat application backend is running!");
 });
 
-// start server
-const PORT=5000;
-// GET API - Fetch all messages
+// REST API: return the messages currently stored in memory.
 app.get("/api/messages", (req, res) => {
   res.json(messages);
 });
 
-// POST API - Send a new message
+// REST API: validate and store a message, then broadcast it to connected clients.
 app.post("/api/messages", (req, res) => {
-  const { username, message } = req.body;
+  const { username, message } = req.body ?? {};
 
-  // Basic validation
-  if (!username || !message || !username.trim() || !message.trim()) {
+  if (
+    typeof username !== "string" ||
+    typeof message !== "string" ||
+    !username.trim() ||
+    !message.trim()
+  ) {
     return res.status(400).json({
-      error: "Username and message are required"
+      error: "Username and message are required."
     });
   }
 
@@ -72,18 +54,29 @@ app.post("/api/messages", (req, res) => {
     time: new Date().toLocaleTimeString()
   };
 
-  // Store message
   messages.push(newMessage);
 
-  // Broadcast message to all connected users
+  // Notify every connected client, including the sender.
   io.emit("receive_message", newMessage);
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
-    message: "Message sent successfully",
+    message: "Message sent successfully.",
     data: newMessage
   });
 });
-server.listen(PORT,()=>{
-    console.log(`Server running on port ${PORT}`);
+
+// Socket.IO connection lifecycle. Chat messages are sent through the REST API above.
+io.on("connection", (socket) => {
+  console.log("A user connected:", socket.id);
+
+  socket.on("disconnect", () => {
+    console.log("A user disconnected:", socket.id);
+  });
+});
+
+const PORT = process.env.PORT || 5000;
+
+server.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });
